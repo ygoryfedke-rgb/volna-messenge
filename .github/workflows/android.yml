@@ -1,5 +1,4 @@
 
-
 name: Build Volna APK
 
 on:
@@ -27,22 +26,35 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Extract project ZIP
+      - name: Extract project
         run: |
           mkdir project
-          ZIP=$(find . -maxdepth 1 -iname "*.zip" -print -quit)
+          ZIP=$(find . -maxdepth 1 -type f -iname "*.zip" -print -quit)
           if [ -z "$ZIP" ]; then
-            echo "Project ZIP not found"
+            echo "ZIP archive not found in repository root"
             exit 1
           fi
           unzip -q "$ZIP" -d project
 
+      - name: Find frontend
+        run: |
+          FRONTEND=$(find project -type f -path "*/frontend/package.json" -print -quit | sed 's#/package.json##')
+          if [ -z "$FRONTEND" ]; then
+            echo "Frontend package.json not found"
+            exit 1
+          fi
+          echo "FRONTEND=$FRONTEND" >> "$GITHUB_ENV"
+
       - name: Prepare Android
         run: |
-          FRONTEND=$(find project -type f -path "*/frontend/package.json" -print -quit | xargs dirname)
           cd "$FRONTEND"
 
           npm install
+
+          mkdir -p src
+          touch src/vite-env.d.ts
+          grep -q 'vite/client' src/vite-env.d.ts || echo '/// <reference types="vite/client" />' >> src/vite-env.d.ts
+
           npm install @capacitor/core@7 @capacitor/android@7
           npm install --save-dev @capacitor/cli@7
 
@@ -64,7 +76,6 @@ jobs:
 
       - name: Build APK
         run: |
-          FRONTEND=$(find project -type f -path "*/frontend/package.json" -print -quit | xargs dirname)
           cd "$FRONTEND/android"
           chmod +x gradlew
           ./gradlew assembleDebug
@@ -73,4 +84,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Volna-APK
-          path: project/frontend/android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.FRONTEND }}/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
